@@ -22,11 +22,12 @@ const (
 	cameraMaxHeight        = 80.0
 )
 
-// state groups the data the loop advances each tick.
 type state struct {
-	camera  rl.Camera3D
-	elapsed float32
-	inputs  *engine.InputManager
+	cameraController *engine.CameraController
+	viewCamera       rl.Camera3D
+	elapsed          float32
+	inputs           *engine.InputManager
+	input            engine.InputState
 }
 
 func Start() error {
@@ -41,14 +42,23 @@ func Start() error {
 }
 
 func newState() *state {
+	controller := engine.NewCameraController(engine.CameraConfig{
+		Position:         rl.NewVector3(0, 35, 35),
+		Target:           rl.NewVector3(0, 0, 0),
+		Up:               rl.NewVector3(0, 1, 0),
+		Fovy:             45,
+		MinHeight:        cameraMinHeight,
+		MaxHeight:        cameraMaxHeight,
+		MoveSpeed:        cameraMoveSpeed,
+		ZoomSpeed:        cameraZoomSpeed,
+		YawSpeed:         cameraYawSpeed,
+		OrbitSensitivity: cameraOrbitSensitivity,
+	})
+
 	return &state{
-		camera: rl.Camera3D{
-			Position: rl.NewVector3(0, 35, 35),
-			Target:   rl.NewVector3(0, 0, 0),
-			Up:       rl.NewVector3(0, 1, 0),
-			Fovy:     45,
-		},
-		inputs: engine.NewInputManager(),
+		cameraController: controller,
+		viewCamera:       controller.Camera(),
+		inputs:           engine.NewInputManager(),
 	}
 }
 
@@ -60,8 +70,12 @@ func run(st *state) error {
 		frameTime := float32(math.Min(maxFrameStep, float64(rl.GetFrameTime())))
 		accumulator += frameTime
 
-		st.inputs.Update(frameTime, st.camera)
-		handleInput(st, st.inputs.State())
+		camera := st.cameraController.Camera()
+		st.inputs.Update(frameTime, camera)
+		st.input = st.inputs.State()
+		st.viewCamera = st.cameraController.Update(st.input)
+
+		handleInput(st)
 
 		for accumulator >= tick {
 			update(st, tick)
@@ -75,72 +89,8 @@ func run(st *state) error {
 	return nil
 }
 
-func handleInput(st *state, input engine.InputState) {
-	move := cameraMoveSpeed * input.FrameTime
-	forward := rl.Vector3Subtract(st.camera.Target, st.camera.Position)
-	forward.Y = 0
-	if rl.Vector3Length(forward) < 0.0001 {
-		forward = rl.NewVector3(0, 0, -1)
-	}
-	forward = rl.Vector3Normalize(forward)
-	right := rl.Vector3CrossProduct(forward, rl.NewVector3(0, 1, 0))
-	right = rl.Vector3Normalize(right)
-
-	if input.CameraPan.Y != 0 {
-		delta := rl.Vector3Scale(forward, move*input.CameraPan.Y)
-		st.camera.Position = rl.Vector3Add(st.camera.Position, delta)
-		st.camera.Target = rl.Vector3Add(st.camera.Target, delta)
-	}
-	if input.CameraPan.X != 0 {
-		delta := rl.Vector3Scale(right, move*input.CameraPan.X)
-		st.camera.Position = rl.Vector3Add(st.camera.Position, delta)
-		st.camera.Target = rl.Vector3Add(st.camera.Target, delta)
-	}
-
-	if input.CameraYaw != 0 {
-		angle := input.CameraYaw * cameraYawSpeed * input.FrameTime
-		rotateAroundTarget(&st.camera, angle)
-	}
-
-	if input.CameraOrbit.X != 0 {
-		angle := input.CameraOrbit.X * cameraOrbitSensitivity
-		rotateAroundTarget(&st.camera, angle)
-	}
-
-	forward = rl.Vector3Subtract(st.camera.Target, st.camera.Position)
-	forward.Y = 0
-	if rl.Vector3Length(forward) < 0.0001 {
-		forward = rl.NewVector3(0, 0, -1)
-	}
-	forward = rl.Vector3Normalize(forward)
-
-	if input.CameraZoom != 0 {
-		delta := rl.Vector3Scale(forward, input.CameraZoom*cameraZoomSpeed*input.FrameTime)
-		st.camera.Position = rl.Vector3Add(st.camera.Position, delta)
-	}
-
-	height := rl.Vector3Length(rl.NewVector3(st.camera.Position.X, 0, st.camera.Position.Z))
-	if st.camera.Position.Y < cameraMinHeight {
-		st.camera.Position.Y = cameraMinHeight
-	}
-	if st.camera.Position.Y > cameraMaxHeight {
-		st.camera.Position.Y = cameraMaxHeight
-	}
-	if height > cameraMaxHeight {
-		scale := cameraMaxHeight / height
-		st.camera.Position.X *= scale
-		st.camera.Position.Z *= scale
-	}
-
-	rl.UpdateCameraPro(&st.camera, rl.NewVector3(0, 0, 0), rl.NewVector3(0, 0, 0), 0)
-}
-
-func rotateAroundTarget(camera *rl.Camera3D, angle float32) {
-	pos := rl.Vector3Subtract(camera.Position, camera.Target)
-	sin, cos := float32(math.Sin(float64(angle))), float32(math.Cos(float64(angle)))
-	rotX := pos.X*cos - pos.Z*sin
-	rotZ := pos.X*sin + pos.Z*cos
-	camera.Position = rl.Vector3Add(camera.Target, rl.NewVector3(rotX, pos.Y, rotZ))
+func handleInput(st *state) {
+	// Placeholder for future gameplay input handling (selection, commands, UI).
 }
 
 func update(st *state, dt float32) {
@@ -148,12 +98,12 @@ func update(st *state, dt float32) {
 }
 
 func render(st *state, alpha float32) {
-	_ = alpha // reserved for interpolation once entities exist.
+	_ = alpha
 
 	rl.BeginDrawing()
 	rl.ClearBackground(rl.NewColor(20, 22, 34, 255))
 
-	rl.BeginMode3D(st.camera)
+	rl.BeginMode3D(st.viewCamera)
 	rl.DrawGrid(40, 1.0)
 	rl.EndMode3D()
 
